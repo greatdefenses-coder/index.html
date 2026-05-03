@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Golden Double Roulette</title>
+    <style>
+        body { 
+            display: flex; flex-direction: column; align-items: center; 
+            background: #0a0a0a; color: white; font-family: sans-serif; 
+            margin: 0; padding: 15px; 
+        }
+
+        .header-title { color: #ffd700; font-size: 14px; letter-spacing: 3px; margin-bottom: 15px; font-weight: bold; border-bottom: 2px solid #ffd700; }
+        
+        /* Табло Банку */
+        .bank-card {
+            background: #1a1a1a; border: 2px solid #ffd700;
+            padding: 12px; border-radius: 20px;
+            width: 90%; max-width: 300px; text-align: center;
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.2);
+        }
+        .bank-label { font-size: 10px; color: #888; display: block; }
+        .bank-value { font-size: 28px; font-weight: bold; color: #ffd700; }
+
+        #display-msg { font-size: 18px; text-align: center; min-height: 75px; margin: 15px 0; color: #fff; font-weight: bold; line-height: 1.3; }
+
+        /* Конструкція рулетки */
+        .wheel-area { position: relative; width: 340px; height: 340px; display: flex; align-items: center; justify-content: center; margin-bottom: 20px; }
+        
+        .arrow-indicator {
+            position: absolute; top: -12px; left: 50%; transform: translateX(-50%);
+            width: 0; height: 0; border-left: 16px solid transparent;
+            border-right: 16px solid transparent; border-top: 32px solid #ffffff;
+            z-index: 100; filter: drop-shadow(0 2px 5px black);
+        }
+
+        /* Зовнішнє коло (Призи) */
+        #outer-wheel {
+            width: 100%; height: 100%; border-radius: 50%; border: 5px solid #222;
+            position: absolute; transition: transform 5s cubic-bezier(0.15, 0, 0.15, 1);
+            overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+        }
+
+        .p-seg {
+            position: absolute; width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: flex-start;
+            padding-top: 15px; transform-origin: 50% 50%; font-weight: bold; font-size: 15px; color: white; text-shadow: 1px 1px 3px black;
+        }
+
+        /* Внутрішнє коло (Імена) */
+        #inner-wheel {
+            width: 68%; height: 68%; border-radius: 50%;
+            position: absolute; transition: transform 6s cubic-bezier(0.1, 0, 0.1, 1);
+            border: 4px solid #1a1a1a; z-index: 2; overflow: hidden; background: #e0e0e0; 
+        }
+
+        .name-tag {
+            position: absolute; width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: flex-start;
+            padding-top: 25px; box-sizing: border-box;
+            transform-origin: 50% 50%; color: #000000 !important;
+            font-weight: 800; font-size: 13px;
+        }
+
+        .divider-line {
+            position: absolute; width: 2px; height: 50%; 
+            background: rgba(0,0,0,0.2); left: 50%; 
+            transform-origin: bottom center; top: 0;
+        }
+
+        /* Керування */
+        .controls-panel {
+            width: 100%; max-width: 380px;
+            background: #161616; padding: 20px;
+            border-radius: 25px; display: flex; flex-direction: column; gap: 10px;
+        }
+        
+        label { font-size: 10px; color: #ffd700; font-weight: bold; text-transform: uppercase; }
+        textarea, input {
+            background: #000; color: #fff; border: 1px solid #333;
+            padding: 10px; border-radius: 10px; font-size: 14px;
+        }
+
+        .main-btn {
+            background: #ffd700; border: none; padding: 16px; border-radius: 12px;
+            font-size: 18px; font-weight: bold; color: #000;
+            cursor: pointer; box-shadow: 0 4px 0 #b8860b; margin-top: 5px;
+        }
+        .main-btn:active { transform: translateY(2px); box-shadow: none; }
+        .main-btn:disabled { opacity: 0.5; }
+    </style>
+</head>
+<body>
+
+    <div class="header-title">GOLDEN DOUBLE ROULETTE</div>
+
+    <div class="bank-card">
+        <span class="bank-label">ЗАГАЛЬНИЙ БАНК (G):</span>
+        <span id="bank-sum" class="bank-value">0 G</span>
+    </div>
+
+    <div id="display-msg">Налаштуйте призи та імена</div>
+
+    <div class="wheel-area">
+        <div class="arrow-indicator"></div>
+        <div id="outer-wheel"></div>
+        <div id="inner-wheel"></div>
+    </div>
+
+    <div class="controls-panel">
+        <label>Внесок з гравця (G):</label>
+        <input type="number" id="fee-val" value="50" oninput="updateAll()">
+        
+        <label>Гравці (через кому):</label>
+        <textarea id="names-list" oninput="updateAll()">Слава, Тринович, Бурка, Мойнезез, Капуста, брутал, Пумпа, Клеш</textarea>
+        
+        <label>Призи на колі (через кому):</label>
+        <textarea id="prizes-list" oninput="updateAll()">150, 100, 80, 70</textarea>
+        
+        <button class="main-btn" id="spin-btn" onclick="goSpin()">ЗАПУСТИТИ ГРУ!</button>
+    </div>
+
+    <script>
+        let curIn = 0, curOut = 0;
+        let players = [], prizes = [];
+        const colors = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f", "#9b59b6", "#e67e22"];
+
+        function updateAll() {
+            const fee = parseFloat(document.getElementById('fee-val').value) || 0;
+            
+            // Учасники
+            players = document.getElementById('names-list').value.split(',').map(n => n.trim()).filter(n => n !== "");
+            document.getElementById('bank-sum').innerText = (players.length * fee) + " G";
+
+            const wInner = document.getElementById('inner-wheel');
+            wInner.innerHTML = '';
+            const stepIn = 360 / players.length;
+            players.forEach((name, i) => {
+                const tag = document.createElement('div');
+                tag.className = 'name-tag';
+                tag.style.transform = `rotate(${(stepIn * i) + (stepIn / 2)}deg)`;
+                tag.innerText = name;
+                const line = document.createElement('div');
+                line.className = 'divider-line';
+                line.style.transform = `rotate(${stepIn * i}deg)`;
+                wInner.appendChild(tag); wInner.appendChild(line);
+            });
+
+            // Призи
+            prizes = document.getElementById('prizes-list').value.split(',').map(p => p.trim()).filter(p => p !== "");
+            const wOuter = document.getElementById('outer-wheel');
+            wOuter.innerHTML = '';
+            const stepOut = 360 / prizes.length;
+            
+            let grad = "conic-gradient(";
+            prizes.forEach((p, i) => {
+                grad += `${colors[i % colors.length]} ${stepOut * i}deg ${stepOut * (i+1)}deg${i < prizes.length - 1 ? ',' : ''}`;
+                const ps = document.createElement('div');
+                ps.className = 'p-seg';
+                ps.style.transform = `rotate(${(stepOut * i) + (stepOut / 2)}deg)`;
+                ps.innerText = p;
+                wOuter.appendChild(ps);
+            });
+            wOuter.style.background = grad + ")";
+        }
+
+        function goSpin() {
+            if (players.length === 0 || prizes.length === 0) return alert("Заповніть дані!");
+            const btn = document.getElementById('spin-btn');
+            btn.disabled = true;
+            document.getElementById('display-msg').innerText = "🌀 ОБЕРТАННЯ...";
+
+            curIn += 3600 + Math.floor(Math.random() * 4000);
+            curOut += 3600 + Math.floor(Math.random() * 4000);
+            
+            document.getElementById('inner-wheel').style.transform = `rotate(${curIn}deg)`;
+            document.getElementById('outer-wheel').style.transform = `rotate(${curOut}deg)`;
+
+            setTimeout(() => {
+                const winIdxP = Math.floor(((360 - (curIn % 360)) % 360) / (360 / players.length));
+                const winIdxG = Math.floor(((360 - (curOut % 360)) % 360) / (360 / prizes.length));
+
+                document.getElementById('display-msg').innerHTML = 
+                    `🏆 ПЕРЕМОЖЕЦЬ: ${players[winIdxP]}<br><span style="color:#ffd700">ВИГРАШ: ${prizes[winIdxG]} G</span>`;
+                btn.disabled = false;
+            }, 6200);
+        }
+
+        updateAll();
+    </script>
+</body>
+</html>
